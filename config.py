@@ -85,6 +85,15 @@ GROQ_STT_MODEL = _get_str("GROQ_STT_MODEL", "whisper-large-v3")
 # Seconds to wait for a Groq transcription before giving up on a chunk.
 GROQ_STT_TIMEOUT = _get_float("GROQ_STT_TIMEOUT", 20.0)
 
+# Anti-hallucination filter (Groq engine). Whisper sometimes invents text on
+# near-silent audio (e.g. subtitle credits, or a repeated word). A transcribed
+# segment is dropped if its no-speech probability exceeds NO_SPEECH_THRESHOLD
+# OR its average log-probability is below LOGPROB_THRESHOLD. Real speech scores
+# a no-speech prob near 0, so 0.5 leaves a huge safety margin. Raise NO_SPEECH
+# toward 1.0 to filter less aggressively.
+GROQ_STT_NO_SPEECH_THRESHOLD = _get_float("GROQ_STT_NO_SPEECH_THRESHOLD", 0.5)
+GROQ_STT_LOGPROB_THRESHOLD = _get_float("GROQ_STT_LOGPROB_THRESHOLD", -1.0)
+
 # Optional text that biases recognition toward expected words, names, acronyms,
 # and correct spelling/accents. Used by BOTH the Groq and local engines and can
 # noticeably reduce wrong-word errors on domain vocabulary. Example:
@@ -182,22 +191,27 @@ CHANNELS = 1
 # fixed-length chunks every CHUNK_DURATION seconds.
 VAD_ENABLED = _get_bool("VAD_ENABLED", True)
 
-# Fixed-chunk length (VAD disabled) AND the soft target in VAD mode.
+# Fixed-chunk length when VAD is disabled (seconds). Unused in VAD mode.
 CHUNK_DURATION = _get_float("CHUNK_DURATION", 4.0)
 
 # Hard upper bound: even if you never pause, a chunk is emitted after this long.
-MAX_CHUNK_DURATION = _get_float("MAX_CHUNK_DURATION", 10.0)
+# Higher = keeps long sentences whole (more coherent) at the cost of latency.
+MAX_CHUNK_DURATION = _get_float("MAX_CHUNK_DURATION", 12.0)
 
 # RMS energy below which a 30 ms block counts as silence. If short utterances
 # get cut off, lower this; if background noise triggers chunks, raise it.
 # Typical mic values: silence ~0.002-0.01, speech ~0.02-0.15.
 SILENCE_THRESHOLD = _get_float("SILENCE_THRESHOLD", 0.015)
 
-# How long the audio must stay quiet to mark the end of an utterance.
-SILENCE_DURATION = _get_float("SILENCE_DURATION", 0.7)
+# How long the audio must stay quiet to mark the end of an utterance. This is
+# THE knob for fragmentation: too low (~0.5) cuts at every micro-pause between
+# phrases, producing choppy, incoherent fragments; ~1.0 groups a whole spoken
+# sentence before transcribing. Raise it if your speech is still being chopped.
+SILENCE_DURATION = _get_float("SILENCE_DURATION", 1.0)
 
 # Utterances shorter than this (after trimming) are ignored as noise/clicks.
-MIN_SPEECH_DURATION = _get_float("MIN_SPEECH_DURATION", 0.4)
+# Higher (~0.6) also drops the tiny fragments that make Whisper hallucinate.
+MIN_SPEECH_DURATION = _get_float("MIN_SPEECH_DURATION", 0.6)
 
 # Analysis block size used for VAD (seconds). 30 ms is standard.
 BLOCK_DURATION = 0.03
