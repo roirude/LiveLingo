@@ -14,8 +14,6 @@ Press Ctrl+C to stop.
 
 import sys
 
-import numpy as np
-
 import config as cfg
 from livelingo import devices, ui
 from livelingo.groq_transcribe import GroqSTTError, GroqTranscriber
@@ -141,8 +139,7 @@ def _build_transcriber():
         transcriber = GroqTranscriber(cfg, log=ui.info)
         # Self-test with a short silent clip so a bad key/model fails fast.
         try:
-            silence = np.zeros(int(0.5 * cfg.SAMPLE_RATE), dtype=np.float32)
-            transcriber.transcribe(silence)
+            transcriber.self_test()
         except GroqSTTError as exc:
             ui.error(f"Groq STT self-test failed: {exc}")
             ui.warn(

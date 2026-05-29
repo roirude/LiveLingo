@@ -24,6 +24,25 @@ import soundfile as sf
 
 GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 
+# Distinctive subtitle/credit phrases Whisper was trained on and invents over
+# silence. They never occur in real meeting speech, so dropping them is safe.
+# Matched as lowercased substrings.
+_HALLUCINATION_PHRASES = (
+    "sous-titrage société radio-canada",
+    "sous-titres réalisés par",
+    "sous-titrage st'",
+    "amara.org",
+    "merci d'avoir regardé cette vidéo",
+    "merci d'avoir visionné",
+    "thanks for watching",
+    "subtitles by",
+)
+
+
+def _looks_hallucinated(text):
+    low = text.lower()
+    return any(phrase in low for phrase in _HALLUCINATION_PHRASES)
+
 
 class GroqSTTError(Exception):
     """Raised when the Groq transcription request fails."""
@@ -38,6 +57,8 @@ class GroqTranscriber:
         self.prompt = config.STT_INITIAL_PROMPT
         self.timeout = config.GROQ_STT_TIMEOUT
         self.sample_rate = config.SAMPLE_RATE
+        self.no_speech_threshold = config.GROQ_STT_NO_SPEECH_THRESHOLD
+        self.logprob_threshold = config.GROQ_STT_LOGPROB_THRESHOLD
         log(f"Speech-to-text: Groq cloud ({self.model}).")
 
     # ------------------------------------------------------------------ #
@@ -48,6 +69,42 @@ class GroqTranscriber:
         sf.write(buf, audio, self.sample_rate, format="WAV", subtype="PCM_16")
         buf.seek(0)
         return buf.read()
+
+    # ------------------------------------------------------------------ #
+    def self_test(self):
+        """
+        Send a short silent clip to verify the key / model / network. Returns
+        the (usually empty) transcription; raises GroqSTTError on failure.
+        """
+        silence = np.zeros(int(0.5 * self.sample_rate), dtype=np.float32)
+        return self.transcribe(silence)
+
+    # ------------------------------------------------------------------ #
+    def _extract_text(self, data):
+        """
+        Pull the transcription out of a verbose_json response, dropping segments
+        that look like hallucinations over silence: a high no-speech probability,
+        a very low average log-probability, or a known subtitle-credit phrase.
+        Falls back to the flat `text` field if no segments are present.
+        """
+        segments = data.get("segments")
+        if not segments:
+            text = (data.get("text") or "").strip()
+            return "" if _looks_hallucinated(text) else text
+
+        kept = []
+        for seg in segments:
+            text = (seg.get("text") or "").strip()
+            if not text:
+                continue
+            if seg.get("no_speech_prob", 0.0) > self.no_speech_threshold:
+                continue  # silence — the model hallucinated text over it
+            if seg.get("avg_logprob", 0.0) < self.logprob_threshold:
+                continue  # very low confidence — likely gibberish
+            if _looks_hallucinated(text):
+                continue  # known subtitle-credit hallucination phrase
+            kept.append(text)
+        return " ".join(kept).strip()
 
     # ------------------------------------------------------------------ #
     def transcribe(self, audio):
@@ -68,7 +125,9 @@ class GroqTranscriber:
             "model": self.model,
             "language": self.language,
             "temperature": "0",
-            "response_format": "json",
+            # verbose_json gives per-segment no_speech_prob / avg_logprob so we
+            # can filter out hallucinated text on near-silent chunks.
+            "response_format": "verbose_json",
         }
         if self.prompt:
             form["prompt"] = self.prompt
@@ -103,8 +162,7 @@ class GroqTranscriber:
 
         try:
             data = resp.json()
-            text = data["text"]
-        except (ValueError, KeyError) as exc:
+        except ValueError as exc:
             raise GroqSTTError(f"unexpected Groq response: {exc}") from exc
 
-        return (text or "").strip()
+        return self._extract_text(data)

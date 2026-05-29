@@ -204,15 +204,24 @@ index.
 Make sure Teams' microphone is **CABLE Output** (the *Output* one), not CABLE
 Input. Also confirm `main.py` is actually producing chunks (status lines appear).
 
+**Output is choppy / incoherent — sentences cut into tiny fragments.**
+This is the #1 quality issue when reading or presenting. The VAD is cutting at
+every micro-pause. Raise `SILENCE_DURATION` (e.g. `1.0`–`1.3`) so a whole spoken
+sentence is grouped before transcribing, and raise `MIN_SPEECH_DURATION` (e.g.
+`0.6`) to drop tiny fragments. Bigger chunks also transcribe *more accurately*
+(more context). Trade-off: a bit more latency after you stop speaking.
+
 **Short words get cut off / it never sends a chunk.**
 Adjust VAD: lower `SILENCE_THRESHOLD` (e.g. `0.008`) if your mic is quiet, or
 shorten `SILENCE_DURATION`. If background noise constantly triggers it, raise
 `SILENCE_THRESHOLD`. You can also set `VAD_ENABLED=false` for fixed 4-second
 chunks.
 
-**Whisper hallucinates phrases during silence** (e.g. random subtitles).
-Keep `WHISPER_VAD_FILTER=true` (default) and raise `SILENCE_THRESHOLD` a bit so
-silent chunks aren't sent.
+**Whisper hallucinates phrases during silence** (e.g. "Sous-titrage…", random
+subtitles). The Groq engine filters these automatically (no-speech score +
+known-phrase blacklist). To filter more, raise `MIN_SPEECH_DURATION` and
+`SILENCE_THRESHOLD` so silent/short chunks aren't sent; for the local engine
+keep `WHISPER_VAD_FILTER=true`.
 
 **I say words but the wrong words come out** (poor accuracy).
 The local `small` model is usually the cause. Best fix: set a free `GROQ_API_KEY`
